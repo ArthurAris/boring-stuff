@@ -418,6 +418,9 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `negative` follows the camera's EXIF orientation so portrait photos stay
+  upright. A damaged image or a file that cannot be saved is reported and
+  skipped without stopping the rest of the folder (issue #151).
 - Fixes from a repo review (issue #154):
   - `clipsave` no longer zips a folder into itself when the copied folder
     holds Downloads (your home folder, say): the archive is left out, so

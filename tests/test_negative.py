@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from PIL import Image
 
@@ -37,6 +39,52 @@ def test_converts_rgba_images_before_inverting(tmp_path):
     out_path = tmp_path / "negative" / "pic.png"
     inverted = Image.open(out_path)
     assert inverted.convert("RGB").getpixel((0, 0)) == (245, 235, 225)
+
+
+def test_inverts_a_phone_photo_in_its_display_orientation(tmp_path):
+    photo = tmp_path / "portrait.jpg"
+    image = Image.new("L", (64, 32), 0)
+    image.paste(255, (32, 0, 64, 32))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Rotate 90 degrees clockwise: the dark half goes on top.
+    image.save(photo, exif=exif)
+    original = photo.read_bytes()
+
+    negative.main([str(photo)])
+
+    with Image.open(tmp_path / "negative" / photo.name) as result:
+        assert result.size == (32, 64)
+        assert result.getpixel((16, 8)) > 240
+        assert result.getpixel((16, 56)) < 15
+        assert result.getexif().get(0x0112) in (None, 1)
+    assert photo.read_bytes() == original
+
+
+def test_a_truncated_jpeg_does_not_stop_the_folder_run(tmp_path, monkeypatch, capsys):
+    broken = tmp_path / "broken.jpg"
+    good = tmp_path / "good.png"
+    Image.new("RGB", (128, 128)).save(broken)
+    broken.write_bytes(broken.read_bytes()[:-30])
+    with Image.open(broken) as image:
+        assert image.size == (128, 128)  # The header opens. Decoding the pixels fails.
+    Image.new("RGB", (4, 4)).save(good)
+    # Process the broken file first regardless of filesystem ordering.
+    iterdir = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda path: iter([broken, good]) if path == tmp_path else iterdir(path))
+
+    negative.main([str(tmp_path)])
+
+    assert "Skipping broken.jpg" in capsys.readouterr().out
+    assert not (tmp_path / "negative" / broken.name).exists()
+    assert (tmp_path / "negative" / good.name).exists()
+
+
+def test_skips_an_image_that_cannot_be_saved_with_its_extension(tmp_path, capsys):
+    photo = tmp_path / "photo.unknown"
+    Image.new("RGB", (4, 4)).save(photo, format="PNG")
+
+    assert negative.invert_one(photo, tmp_path / "negative") is False
+    assert "Skipping photo.unknown" in capsys.readouterr().out
 
 
 def test_skips_non_image_files_instead_of_crashing(tmp_path, capsys):
