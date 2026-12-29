@@ -43,8 +43,8 @@ A command is an entry in `pyproject.toml`: `[project.scripts]`, or
 starts with:
 
 ```python
-ensure_allowed("name")   # core/policy.py: stops if switched off in policy.disabled
-record_usage("name")     # core/stats.py: ~/.boring-stuff/usage.jsonl
+ensure_allowed("name")  # core/policy.py: stops if switched off in policy.disabled
+record_usage("name")  # core/stats.py: ~/.boring-stuff/usage.jsonl
 ```
 
 `tests/test_policy.py` checks that every command calls `ensure_allowed` with
