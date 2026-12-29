@@ -57,7 +57,8 @@ Continue with step 3.
 
 Pick a folder that will stay where it is: the taskbar Jump List, the
 Explorer menu and the scheduled `batch` task point into it. If you move the
-folder later, re-run the setup in step 3.
+folder later, run `./setup.ps1` in the new folder to refresh the `boring`
+shortcut, then repeat the integrations you chose in step 3.
 
 ```powershell
 git clone https://github.com/dodokpeter/boring-stuff.git C:\Projects\boring-stuff

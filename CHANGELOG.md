@@ -418,6 +418,10 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `setup.ps1` runs `uv sync` in the clone even when started elsewhere.
+  If it fails, setup stops before writing settings or the PowerShell
+  profile. After moving the clone, run setup again to update the
+  `boring` shortcut (issue #155).
 - Fixes from a repo review (issue #154):
   - `clipsave` no longer zips a folder into itself when the copied folder
     holds Downloads (your home folder, say): the archive is left out, so
