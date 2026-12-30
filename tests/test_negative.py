@@ -1,7 +1,8 @@
+import struct
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 
 from cases.pictures import negative
 
@@ -60,11 +61,18 @@ def test_inverts_a_phone_photo_in_its_display_orientation(tmp_path):
     assert photo.read_bytes() == original
 
 
-def test_a_truncated_jpeg_does_not_stop_the_folder_run(tmp_path, monkeypatch, capsys):
-    broken = tmp_path / "broken.jpg"
+@pytest.mark.parametrize("filename", ["broken.jpg", "broken.png"])
+def test_a_damaged_picture_does_not_stop_the_folder_run(tmp_path, monkeypatch, capsys, filename):
+    broken = tmp_path / filename
     good = tmp_path / "good.png"
     Image.new("RGB", (128, 128)).save(broken)
-    broken.write_bytes(broken.read_bytes()[:-30])
+    data = broken.read_bytes()
+    if broken.suffix == ".jpg":
+        broken.write_bytes(data[:-30])
+    else:
+        # End the first IDAT after one byte, then give Pillow an invalid chunk name.
+        start = data.index(b"IDAT")
+        broken.write_bytes(data[: start - 4] + (1).to_bytes(4, "big") + data[start : start + 5] + bytes(12))
     with Image.open(broken) as image:
         assert image.size == (128, 128)  # The header opens. Decoding the pixels fails.
     Image.new("RGB", (4, 4)).save(good)
@@ -74,9 +82,21 @@ def test_a_truncated_jpeg_does_not_stop_the_folder_run(tmp_path, monkeypatch, ca
 
     negative.main([str(tmp_path)])
 
-    assert "Skipping broken.jpg" in capsys.readouterr().out
+    assert f"Skipping {filename}" in capsys.readouterr().out
     assert not (tmp_path / "negative" / broken.name).exists()
     assert (tmp_path / "negative" / good.name).exists()
+
+
+def test_skips_malformed_binary_metadata(tmp_path, monkeypatch, capsys):
+    photo = tmp_path / "broken.jpg"
+    Image.new("RGB", (4, 4)).save(photo)
+
+    def bad_metadata(image, *, in_place):
+        raise struct.error("incomplete metadata")
+
+    monkeypatch.setattr(ImageOps, "exif_transpose", bad_metadata)
+    assert negative.invert_one(photo, tmp_path / "negative") is False
+    assert "Skipping broken.jpg: incomplete metadata" in capsys.readouterr().out
 
 
 def test_skips_an_image_that_cannot_be_saved_with_its_extension(tmp_path, capsys):

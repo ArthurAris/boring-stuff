@@ -7,6 +7,7 @@
 # negative <folder>    invert every picture in the folder
 
 import argparse
+import struct
 from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -32,7 +33,7 @@ def invert_one(path, output_dir):
     except UnidentifiedImageError:
         print(f"Skipping {path.name}: not an image file")
         return False
-    except (OSError, ValueError, KeyError, Image.DecompressionBombError) as error:
+    except (OSError, ValueError, KeyError, SyntaxError, struct.error, Image.DecompressionBombError) as error:
         print(f"Skipping {path.name}: {error}")
         return False
     print(f"Picture {path.name} was changed to negative")
