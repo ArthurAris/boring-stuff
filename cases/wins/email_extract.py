@@ -42,7 +42,7 @@ from pathlib import Path
 
 import extract_msg
 import requests
-from PIL import Image
+from PIL import Image, ImageOps
 
 from core.configuration.settings import check_folder_name, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
@@ -159,6 +159,20 @@ def save_pdf_attachment(attachment, output_dir, base_name):
     return save_bytes_if_new(attachment.data, output_dir, base_name, ".pdf")
 
 
+def open_as_page(source):
+    """The image in `source` (a path or a file object) ready for a PDF page:
+    turned the way the camera held it, and on a white background - a PDF
+    page has no transparency, and dropping it can turn the page black."""
+    with Image.open(source) as image:
+        image = ImageOps.exif_transpose(image)
+        if image.has_transparency_data:
+            image = image.convert("RGBA")
+            page = Image.new("RGB", image.size, "white")
+            page.paste(image, mask=image.getchannel("A"))
+            return page
+        return image.convert("RGB")
+
+
 def images_to_pdf(images):
     """One PDF with a page for each image. Its dates are fixed, because
     Pillow would write the current time - the same images must always give
@@ -183,7 +197,7 @@ def save_images_and_build_pdf(image_attachments, output_dir, base_name):
         suffix = Path(attachment.getFilename() or "").suffix.lower() or ".jpg"
         image_results.append(save_bytes_if_new(attachment.data, output_dir, base_name, suffix))
 
-    pdf_data = images_to_pdf([Image.open(path).convert("RGB") for path, _is_new in image_results])
+    pdf_data = images_to_pdf([open_as_page(path) for path, _is_new in image_results])
     pdf_result = save_bytes_if_new(pdf_data, output_dir, base_name, ".pdf")
     return image_results, pdf_result
 
@@ -328,8 +342,7 @@ def extract_next_to(msg_path):
                 if kind == "pdf":
                     save(data, name)
                 else:
-                    with Image.open(BytesIO(data)) as image:
-                        images.append(image.convert("RGB"))
+                    images.append(open_as_page(BytesIO(data)))
             except Exception as error:  # noqa: BLE001 - whatever the sender attached, go on with the rest
                 failed(name, error)
         if images:

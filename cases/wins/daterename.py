@@ -111,8 +111,10 @@ def is_email(path):
 
 def sent_time(path):
     """When the .msg email was sent, in local time. Raises NoSentDate for a
-    draft and OSError for a file that can't be read as an email."""
+    draft or an empty date, and OSError for a file that can't be read as an
+    email."""
     import extract_msg
+    from extract_msg.null_date import NullDate
 
     try:
         message = extract_msg.Message(str(path), delayAttachments=True)
@@ -122,7 +124,8 @@ def sent_time(path):
             message.close()  # Windows can't rename an open file
     except Exception as error:  # extract_msg raises many types for a broken file
         raise OSError(f"can't be read as an email: {error}") from error
-    if sent is None:
+    # An empty date is a NullDate (year 4500), or the start of Windows time.
+    if sent is None or isinstance(sent, NullDate) or sent.year <= 1601:
         raise NoSentDate
     return sent.astimezone().replace(tzinfo=None) if sent.tzinfo else sent
 

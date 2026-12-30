@@ -351,6 +351,16 @@ def test_sent_leaves_drafts_and_broken_emails_alone_and_lists_them(tmp_path, def
     assert "Renamed 1, skipped 0, failed 1.\n1 email without a sent date, not renamed." in out
 
 
+@pytest.mark.parametrize("empty", [datetime(1601, 1, 1, tzinfo=UTC), datetime(4500, 8, 31, 23, 59, tzinfo=UTC)])
+def test_sent_treats_an_empty_date_as_no_date(tmp_path, default_format, capsys, empty):
+    write_msg(tmp_path / "m.msg", empty)
+
+    daterename.main(["--sent", str(tmp_path)])
+
+    assert names(tmp_path) == ["m.msg"]
+    assert "Not renamed (no sent date): m.msg" in capsys.readouterr().out
+
+
 def test_sent_refuses_a_file_that_is_not_an_email(tmp_path, default_format, capsys):
     path = make_text_file(tmp_path, "notes.txt")
 

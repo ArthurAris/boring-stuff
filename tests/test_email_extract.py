@@ -1,5 +1,6 @@
 import time
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -44,8 +45,6 @@ def fixed_now(monkeypatch):
 
 
 def make_image_bytes(color=(255, 0, 0)):
-    from io import BytesIO
-
     buffer = BytesIO()
     Image.new("RGB", (4, 4), color).save(buffer, "PNG")
     return buffer.getvalue()
@@ -715,3 +714,54 @@ def test_path_that_does_not_exist_or_is_not_an_email_exits_non_zero(mail, capsys
     out = capsys.readouterr().out
     assert "does not exist" in out
     assert "is not a .msg file" in out
+
+
+# --- images as PDF pages ---
+
+
+def image_file(image, image_format, **options):
+    buffer = BytesIO()
+    image.save(buffer, image_format, **options)
+    buffer.seek(0)
+    return buffer
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_a_transparent_image_gets_a_white_background(mode):
+    # Black "text" on a transparent background whose hidden color is black too.
+    image = Image.new("RGBA", (4, 4), (0, 0, 0, 0))
+    image.putpixel((1, 1), (0, 0, 0, 255))
+    if mode == "P":
+        palette = Image.new("P", (4, 4), 0)
+        palette.putpalette([0, 0, 0, 0, 0, 0])
+        palette.putpixel((1, 1), 1)
+        source = image_file(palette, "PNG", transparency=0)
+    else:
+        source = image_file(image.convert(mode), "PNG")
+
+    page = email_extract.open_as_page(source)
+
+    assert page.mode == "RGB"
+    assert page.getpixel((0, 0)) == (255, 255, 255)
+    assert page.getpixel((1, 1)) == (0, 0, 0)
+
+
+def test_a_photo_is_turned_the_way_the_camera_held_it():
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotated by 90 degrees
+
+    page = email_extract.open_as_page(image_file(Image.new("RGB", (8, 4), "red"), "JPEG", exif=exif))
+
+    assert page.size == (4, 8)
+
+
+def test_both_modes_prepare_images_the_same_way(tmp_path, monkeypatch):
+    opened = []
+    real = email_extract.open_as_page
+    monkeypatch.setattr(email_extract, "open_as_page", lambda source: opened.append(source) or real(source))
+    attachment = FakeAttachment("a.png", make_image_bytes())
+
+    email_extract.save_images_and_build_pdf([attachment], tmp_path, "drop")
+    email_extract.extract_next_to(write_msg(tmp_path / "m.msg", SENT, [("a.png", attachment.data)]))
+
+    assert len(opened) == 2

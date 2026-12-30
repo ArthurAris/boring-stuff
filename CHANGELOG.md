@@ -434,6 +434,8 @@ not backfilled here.
 ### Fixed
 - The Boring menu in the File Explorer no longer disappears when more than 15
   files are selected - re-run `boring-setup explorer-menu` (issue #188).
+- `email-extract` puts transparent images on a white background in the combined
+  PDF (they could turn black) and turns phone photos the right way up.
 - `email-extract` recognizes a combined image PDF it has already created
   instead of adding `(1)`, `(2)`, ... on every run (part of issue #152).
 - Fixes from a repo review (issue #154):
