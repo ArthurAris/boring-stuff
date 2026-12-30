@@ -18,6 +18,12 @@ not backfilled here.
 ## [Unreleased]
 
 ### Breaking
+- `email-extract <file.msg>` ("Extract email" in the Explorer menu) creates
+  the PDFs next to the `.msg`, named `<.msg name>_<attachment name>.pdf`, and
+  no longer moves the `.msg` into the drop folder or saves to
+  `~/.boring-stuff/output`. It uses attachments only - `.pdf` links in the
+  e-mail are not downloaded. `email-extract` without an argument still
+  processes the drop folder as before (issue #188).
 - `batch` runs only `yt`, `summarizator` and `noop` from the queue, not
   every boring-stuff command: a queued `move-to -s <local folder>` moved
   local files into the shared cloud folder, and a queued
@@ -86,6 +92,10 @@ not backfilled here.
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
 
 ### Added
+- `email-extract <folder>` creates PDFs from the attachments of every `.msg`
+  in a folder, and `daterename --sent <file|folder>` prefixes `.msg` files
+  with the date the e-mail was sent. Both are in the Explorer menu on folders
+  and `.msg` files - re-run `boring-setup explorer-menu` (issue #188).
 
 - `qrd` (issue #179): reads the QR code in an image in the clipboard (a
   screenshot, a copied picture or image file) and copies its text; several
@@ -422,6 +432,10 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- The Boring menu in the File Explorer no longer disappears when more than 15
+  files are selected - re-run `boring-setup explorer-menu` (issue #188).
+- `email-extract` recognizes a combined image PDF it has already created
+  instead of adding `(1)`, `(2)`, ... on every run (part of issue #152).
 - Fixes from a repo review (issue #154):
   - `clipsave` no longer zips a folder into itself when the copied folder
     holds Downloads (your home folder, say): the archive is left out, so
