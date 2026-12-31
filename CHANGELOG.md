@@ -432,6 +432,11 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `setup.ps1` runs `uv sync` in the clone even when started elsewhere.
+  If it fails, setup stops before writing settings or the PowerShell
+  profile. After moving the clone, run setup again to update the
+  `boring` shortcut. A profile that isn't saved as UTF-8 is left alone,
+  with a warning (issue #155).
 - `negative` follows the camera's EXIF orientation so portrait photos stay
   upright. A damaged image or a file that cannot be saved is reported and
   skipped without stopping the rest of the folder (issue #151).
