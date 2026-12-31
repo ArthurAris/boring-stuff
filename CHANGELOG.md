@@ -432,6 +432,9 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `negative` follows the camera's EXIF orientation so portrait photos stay
+  upright. A damaged image or a file that cannot be saved is reported and
+  skipped without stopping the rest of the folder (issue #151).
 - The Boring menu in the File Explorer no longer disappears when more than 15
   files are selected - re-run `boring-setup explorer-menu` (issue #188).
 - `email-extract` puts transparent images on a white background in the combined
