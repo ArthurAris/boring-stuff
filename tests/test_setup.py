@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,17 +24,28 @@ def run_setup(request, tmp_path):
         function uv {
             if ($args -join ' ' -ne 'sync') { throw 'Expected uv sync' }
             Set-Content -LiteralPath "$HOME/uv.log" -Value $PWD.Path -Encoding utf8
+            # Like the real uv: a program that reports its progress on stderr.
+            & $env:TEST_PYTHON -c "import sys; sys.stderr.write('Resolved packages')"
             $global:LASTEXITCODE = [int]$env:UV_RESULT
         }
-        & "$env:TEST_REPO/setup.ps1"
+        if ($env:TEST_MODE -eq 'no uv') { Remove-Item Function:uv; $env:PATH = '' }
+        if ($env:TEST_MODE -eq 'redirected') { & "$env:TEST_REPO/setup.ps1" *> "$HOME/setup.log" }
+        else { & "$env:TEST_REPO/setup.ps1" }
         if ($PWD.Path -ne $HOME) { throw 'Changed the calling directory' }
         exit $LASTEXITCODE
     """
 
-    def run(code=0):
+    def run(code=0, mode=""):
         result = subprocess.run(
             [request.param, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command],
-            env={**os.environ, "TEST_HOME": str(tmp_path), "TEST_REPO": str(repo), "UV_RESULT": str(code)},
+            env={
+                **os.environ,
+                "TEST_HOME": str(tmp_path),
+                "TEST_REPO": str(repo),
+                "TEST_PYTHON": sys.executable,
+                "TEST_MODE": mode,
+                "UV_RESULT": str(code),
+            },
             cwd=tmp_path,
             capture_output=True,
             text=True,
@@ -95,3 +107,46 @@ def test_customized_shortcut_is_left_alone(run_setup, tmp_path):
     profile.write_bytes(custom)
     run()
     assert profile.read_bytes() == custom
+
+
+def test_missing_uv_stops_before_setup(run_setup, tmp_path):
+    _, run = run_setup
+    output = run(code=1, mode="no uv")
+    assert "uv is not installed" in output
+    assert "Setup complete!" not in output
+    assert not (tmp_path / ".boring-stuff").exists()
+    assert not (tmp_path / "profile.ps1").exists()
+
+
+def test_redirected_output_does_not_stop_a_successful_setup(run_setup, tmp_path):
+    # Windows PowerShell 5.1 turns redirected stderr lines into error records.
+    _, run = run_setup
+    run(mode="redirected")
+    assert MARKER in (tmp_path / "profile.ps1").read_text(encoding="utf-8-sig")
+
+
+def test_failed_sync_is_still_noticed_with_redirected_output(run_setup, tmp_path):
+    _, run = run_setup
+    run(code=17, mode="redirected")
+    assert not (tmp_path / "profile.ps1").exists()
+
+
+def test_profile_that_is_not_utf8_is_left_alone(run_setup, tmp_path):
+    _, run = run_setup
+    profile = tmp_path / "profile.ps1"
+    ansi = "# používateľ\r\n".encode("cp1250")
+    profile.write_bytes(ansi)
+    output = run()
+    assert "notsavedasUTF-8" in "".join(output.split())  # the console wraps the warning anywhere
+    assert "Setup complete!" in output
+    assert profile.read_bytes() == ansi
+
+
+def test_empty_profile_gets_a_bom(run_setup, tmp_path):
+    # Without one, Windows PowerShell 5.1 misreads a clone path with letters like ľ.
+    _, run = run_setup
+    profile = tmp_path / "profile.ps1"
+    profile.touch()
+    run()
+    assert profile.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert MARKER in profile.read_text(encoding="utf-8-sig")

@@ -7,8 +7,15 @@ $configDest = Join-Path $HOME ".boring-stuff"
 
 # 1. Sync Dependencies
 Write-Host "Installing dependencies..." -ForegroundColor Yellow
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+    Write-Host "uv is not installed. Install it (winget install astral-sh.uv), open a new terminal and run this again." -ForegroundColor Red
+    exit 1
+}
 Push-Location -LiteralPath $repoPath
 try {
+    # uv reports its progress on stderr. With redirected output, Windows
+    # PowerShell 5.1 makes an error of each line, and "Stop" would end here.
+    $ErrorActionPreference = "Continue"
     uv sync
     if ($LASTEXITCODE -ne 0) {
         Write-Host "uv sync failed (exit code $LASTEXITCODE). Setup stopped." -ForegroundColor Red
@@ -16,6 +23,7 @@ try {
     }
 }
 finally {
+    $ErrorActionPreference = "Stop"
     Pop-Location
 }
 
@@ -45,13 +53,19 @@ if (-not (Test-Path -LiteralPath $profileDir)) {
 }
 
 # Keep the profile's BOM and encoding. Refuse to rewrite undecodable text.
+# A new or empty profile gets a BOM: without it, Windows PowerShell 5.1
+# misreads a path with letters like ľ.
 $profileContent = ""
+$profileReadable = $true
 $encoding = [Text.Encoding]::UTF8
-if (Test-Path -LiteralPath $PROFILE) {
+if ((Test-Path -LiteralPath $PROFILE) -and (Get-Item -LiteralPath $PROFILE -Force).Length -gt 0) {
     $reader = [IO.StreamReader]::new($PROFILE, [Text.UTF8Encoding]::new($false, $true))
     try {
         $profileContent = $reader.ReadToEnd()
         $encoding = $reader.CurrentEncoding
+    }
+    catch [Text.DecoderFallbackException] {
+        $profileReadable = $false
     }
     finally {
         $reader.Dispose()
@@ -66,7 +80,10 @@ $header = @(
 )
 $activateScript = Join-Path $repoPath ".venv\Scripts\Activate.ps1"
 $target = "'" + $activateScript.Replace("'", "''") + "'"
-if (-not $profileContent.Contains($marker)) {
+if (-not $profileReadable) {
+    Write-Warning "$PROFILE is not saved as UTF-8, so the 'boring' shortcut was not added or checked. Save the file as UTF-8 with BOM and run setup again."
+}
+elseif (-not $profileContent.Contains($marker)) {
     $snippet = ($header + "    & $target" + '}') -join [Environment]::NewLine
     [IO.File]::AppendAllText($PROFILE, "`n$snippet`n", $encoding)
     Write-Host "Added 'boring' command - run it (or 'boring 1', same thing) to activate this venv in any new terminal."
