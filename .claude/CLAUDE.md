@@ -53,7 +53,9 @@ admin shows its first sentence as the command's description.
 
 ### Settings
 
-`~/.boring-stuff/BoringStuff.yml` is the only config file.
+`~/.boring-stuff/BoringStuff.yml` is the only config file, with one exception:
+the skills matrix for the leads go/no-go rating, `~/.boring-stuff/leadsAT-skills.yml`
+or the path in `leadsAT.skillsFile` (`cases/webs/leads_at_gonogo.py`).
 `core/configuration/settings.py` is the registry of every key: type, default,
 description and check. Commands take defaults and checks from it, and Boring
 admin builds its window from it. A test fails when a command reads a key that
@@ -77,8 +79,9 @@ Besides a terminal, a command can be started by:
   `sys.stderr` are `None`
 - the `batch` queue
 
-`boring-setup <target>` installs these, and has to be run again after a
-command they use is added or renamed. They point at the install that ran the
+`boring-setup <target>` installs these, except the nightly `batch` run, which
+`batch-schedule` registers. Run it again after a command they use is added or
+renamed. They point at the install that ran the
 setup, never at the repo, so they work from a clone and after `uv tool install`.
 
 Text-to-text commands (`b64d`, `qr`, `json-pretty`) are also registered in
@@ -130,6 +133,8 @@ display.
 
 ## Tests
 
-`tests/conftest.py` points the home folder at `tmp_path` and fakes DNS for
-every test. Tests must not call the real Claude, network, clipboard or Outlook.
+For every test, `tests/conftest.py` points the home folder at `tmp_path` and
+fakes the DNS lookup of the leads commands (`leads_at_national.resolve`).
+Nothing else is blocked, so each test has to mock its own calls: tests must not
+reach the real Claude, network, clipboard or Outlook.
 Guard Windows-only modules with `pytest.importorskip("winreg")` or similar.
