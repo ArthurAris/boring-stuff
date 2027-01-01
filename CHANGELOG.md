@@ -432,6 +432,11 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `email-extract` (issue #152): a long subject no longer blocks the queue
+  (the processed name is truncated, and a failed move is reported while
+  the rest still runs); a `.pdf` link in the body is downloaded only from
+  a public address (redirects checked too), with a size cap and an
+  overall deadline, and only saved when it really is a PDF.
 - `setup.ps1` runs `uv sync` in the clone even when started elsewhere.
   If it fails, setup stops before writing settings or the PowerShell
   profile. After moving the clone, run setup again to update the
