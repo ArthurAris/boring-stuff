@@ -453,6 +453,20 @@ def test_processed_filename_truncates_a_long_sender_too():
     assert name.endswith(" 2026-08-25 Hello.msg")
 
 
+def test_save_images_and_build_pdf_dedupes_the_combined_pdf_on_repeat(tmp_path):
+    """The combined PDF used to carry Pillow's current-time metadata, so
+    the same images saved again hashed differently and a second PDF was
+    written instead of being recognised as a duplicate."""
+    attachments = [FakeAttachment("one.png", make_image_bytes())]
+
+    _images, first_pdf = email_extract.save_images_and_build_pdf(attachments, tmp_path, "2026-08-31 Sender")
+    _images, second_pdf = email_extract.save_images_and_build_pdf(attachments, tmp_path, "2026-08-31 Sender")
+
+    assert first_pdf[1] is True
+    assert second_pdf == (first_pdf[0], False)
+    assert len(list(tmp_path.glob("*.pdf"))) == 1
+
+
 def test_download_pdf_link_refuses_a_private_host_without_fetching(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(email_extract.requests, "get", lambda url, **kwargs: calls.append(url))
