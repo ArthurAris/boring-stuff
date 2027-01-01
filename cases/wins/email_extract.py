@@ -71,10 +71,6 @@ PDF_LINK_PATTERN = re.compile(r'https?://\S+?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECA
 # 255-character component limit (and leave room for the folder path, which
 # counts towards MAX_PATH) so a long subject can't block the queue.
 MAX_PROCESSED_NAME_LENGTH = 180
-# Fixed PDF metadata dates: Pillow otherwise stamps the current time into
-# the combined image PDF, so the same images never hash the same twice and
-# the duplicate check in save_bytes_if_new() can't recognise a repeat.
-PDF_FIXED_DATE = "D:20000101000000Z"
 # A .pdf link in a sender-controlled body is fetched automatically, so the
 # download is bounded in size and total time, must really be a PDF, and
 # (via public_get) must not lead to this PC or the local network.
@@ -206,16 +202,10 @@ def images_to_pdf(images):
     """One PDF with a page for each image. Its dates are fixed, because
     Pillow would write the current time - the same images must always give
     the same bytes, or a repeated run couldn't tell it already has them."""
+    epoch = time.gmtime(0)
     buffer = BytesIO()
     try:
-        images[0].save(
-            buffer,
-            format="PDF",
-            save_all=True,
-            append_images=images[1:],
-            creationDate=PDF_FIXED_DATE,
-            modDate=PDF_FIXED_DATE,
-        )
+        images[0].save(buffer, format="PDF", save_all=True, append_images=images[1:], creationDate=epoch, modDate=epoch)
     finally:
         for image in images:
             image.close()
