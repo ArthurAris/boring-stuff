@@ -44,6 +44,7 @@ import extract_msg
 import requests
 from PIL import Image, ImageOps
 
+from cases.webs.leads_at_national import public_get
 from core.configuration.settings import check_folder_name, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
 from core.files import unique_path
@@ -66,6 +67,19 @@ MIN_ATTACHMENT_NAME = 20
 
 INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PDF_LINK_PATTERN = re.compile(r'https?://\S+?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECASE)
+# A processed name carries the whole subject; cap it well under the
+# 255-character component limit (and leave room for the folder path, which
+# counts towards MAX_PATH) so a long subject can't block the queue.
+MAX_PROCESSED_NAME_LENGTH = 180
+# Fixed PDF metadata dates: Pillow otherwise stamps the current time into
+# the combined image PDF, so the same images never hash the same twice and
+# the duplicate check in save_bytes_if_new() can't recognise a repeat.
+PDF_FIXED_DATE = "D:20000101000000Z"
+# A .pdf link in a sender-controlled body is fetched automatically, so the
+# download is bounded in size and total time, must really be a PDF, and
+# (via public_get) must not lead to this PC or the local network.
+MAX_PDF_DOWNLOAD_BYTES = 50 * 1024 * 1024
+PDF_DOWNLOAD_DEADLINE_SECONDS = 60
 
 
 validate_drop_folder_name = check_folder_name  # see core/configuration/settings.py
@@ -94,6 +108,21 @@ def extract_email_identity(msg):
     sent_date_str = msg.date.strftime("%Y-%m-%d") if msg.date else "unknown-date"
     subject = sanitize_filename_part(msg.subject or "no-subject")
     return sender_name, sent_date_str, subject
+
+
+def processed_filename(processed_date_str, sender_name, sent_date_str, subject):
+    """The name a processed .msg gets in the processed folder, truncated
+    (subject first, then sender) to MAX_PROCESSED_NAME_LENGTH so a long
+    subject or sender name can't make the move fail."""
+    prefix = f"{processed_date_str} "
+    middle = f" {sent_date_str} "
+    suffix = ".msg"
+    room = MAX_PROCESSED_NAME_LENGTH - len(prefix) - len(middle) - len(suffix)
+    if len(sender_name) + len(subject) > room:
+        # Cut the longer part first; if both are long, each keeps half.
+        sender_name = sender_name[: max(room - len(subject), room // 2)].rstrip(" .")
+        subject = subject[: max(room - len(sender_name), 0)].rstrip(" .")
+    return f"{prefix}{sender_name}{middle}{subject}{suffix}"
 
 
 def save_bytes_if_new(data, output_dir, base_name, suffix):
@@ -177,10 +206,16 @@ def images_to_pdf(images):
     """One PDF with a page for each image. Its dates are fixed, because
     Pillow would write the current time - the same images must always give
     the same bytes, or a repeated run couldn't tell it already has them."""
-    epoch = time.gmtime(0)
     buffer = BytesIO()
     try:
-        images[0].save(buffer, format="PDF", save_all=True, append_images=images[1:], creationDate=epoch, modDate=epoch)
+        images[0].save(
+            buffer,
+            format="PDF",
+            save_all=True,
+            append_images=images[1:],
+            creationDate=PDF_FIXED_DATE,
+            modDate=PDF_FIXED_DATE,
+        )
     finally:
         for image in images:
             image.close()
@@ -203,9 +238,34 @@ def save_images_and_build_pdf(image_attachments, output_dir, base_name):
 
 
 def download_pdf_link(url, output_dir, base_name):
-    response = requests.get(url, timeout=30)
-    response.raise_for_status()
-    return save_bytes_if_new(response.content, output_dir, base_name, ".pdf")
+    """Download a .pdf link from an email body. The link is
+    sender-controlled, so: only public addresses (public_get checks the
+    host and every redirect), streamed with a size cap and an overall
+    deadline (timeout=30 alone only limits each read, so a server dripping
+    one byte at a time could hang the run), and the body must start with
+    %PDF- before it is saved as one. Raises requests.RequestException,
+    which process_message_file() already reports and moves on from."""
+    response = public_get(url, get=requests.get, timeout=30, stream=True)
+    try:
+        response.raise_for_status()
+        deadline = time.monotonic() + PDF_DOWNLOAD_DEADLINE_SECONDS
+        chunks = []
+        total = 0
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            if time.monotonic() > deadline:
+                raise requests.exceptions.RequestException(f"download of {url} took too long")
+            total += len(chunk)
+            if total > MAX_PDF_DOWNLOAD_BYTES:
+                raise requests.exceptions.RequestException(
+                    f"download of {url} is larger than {MAX_PDF_DOWNLOAD_BYTES} bytes"
+                )
+            chunks.append(chunk)
+    finally:
+        response.close()
+    data = b"".join(chunks)
+    if not data.startswith(b"%PDF-"):
+        raise requests.exceptions.RequestException(f"{url} did not return a PDF")
+    return save_bytes_if_new(data, output_dir, base_name, ".pdf")
 
 
 def report_save(path, is_new):
@@ -462,9 +522,15 @@ def main(argv=None):
             print("  Nothing new to extract.")
 
         processed_date_str = datetime.now().strftime("%Y-%m-%d")
-        processed_name = f"{processed_date_str} {sender_name} {sent_date_str} {subject}.msg"
+        processed_name = processed_filename(processed_date_str, sender_name, sent_date_str, subject)
         target = unique_path(processed_dir / processed_name)
-        shutil.move(str(msg_path), str(target))
+        try:
+            shutil.move(str(msg_path), str(target))
+        except OSError as e:
+            # Left in the drop folder for the next run; the rest of the
+            # queue still gets processed instead of stopping here.
+            print(f"  Could not move {msg_path.name} to {target}: {e}")
+            continue
         print(f"  Moved to: {target}")
 
     print()
